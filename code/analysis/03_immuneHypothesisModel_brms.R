@@ -165,6 +165,7 @@ bayes_immune_dorsal <- brm(
   formula = HSV_V_dorsal ~
     AnnualPrecipitation +
     meanSoilMoisture +
+    meanVPD + 
     MajorAxis_Dorsal +
     (1 | gr(SpeciesName_match, cov = A)) +
     (1 | IL_Site),
@@ -192,6 +193,7 @@ bayes_immune_ventral <- brm(
   formula = HSV_V_ventral ~
     AnnualPrecipitation +
     meanSoilMoisture +
+    meanVPD + 
     MajorAxis_Dorsal +
     (1 | gr(SpeciesName_match, cov = A)) +
     (1 | IL_Site),
