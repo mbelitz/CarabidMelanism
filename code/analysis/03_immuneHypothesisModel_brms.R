@@ -35,7 +35,7 @@ tree <- read.tree("data/Tree.DNA.droppedseqs.newick")
 
 strip_subspecies <- function(x) {
   words <- str_split(x, " ")
-  map_chr(words, ~ if (length(.x) >= 3) paste(.x[1], .x[2]) 
+  map_chr(words, ~ if (length(.x) >= 3) paste(.x[1], .x[2])
           else paste(.x, collapse = " "))
 }
 
@@ -153,7 +153,8 @@ size_conditions <- data.frame(
 # =============================================================================
 # IMMUNE FUNCTION HYPOTHESIS
 # Prediction: higher melanism in wetter environments (more pathogens)
-# Predictors: AnnualPrecipitation, meanSoilMoisture, MajorAxis_Dorsal
+# Predictors: AnnualPrecipitation, meanSoilMoisture, meanVPD, MajorAxis_Dorsal
+# VPD added per AE comment (humidity influences fungal pathogens)
 # No interactions: immune function not expected to scale with body size
 # Both dorsal and ventral surfaces examined
 # =============================================================================
@@ -165,7 +166,7 @@ bayes_immune_dorsal <- brm(
   formula = HSV_V_dorsal ~
     AnnualPrecipitation +
     meanSoilMoisture +
-    meanVPD + 
+    meanVPD +
     MajorAxis_Dorsal +
     (1 | gr(SpeciesName_match, cov = A)) +
     (1 | IL_Site),
@@ -193,7 +194,7 @@ bayes_immune_ventral <- brm(
   formula = HSV_V_ventral ~
     AnnualPrecipitation +
     meanSoilMoisture +
-    meanVPD + 
+    meanVPD +
     MajorAxis_Dorsal +
     (1 | gr(SpeciesName_match, cov = A)) +
     (1 | IL_Site),
@@ -237,14 +238,20 @@ write_csv(posterior_immune, "modelResults/bayesian_posterior_immune.csv")
 
 # --- Immune: figures ---
 # Coefficient plot — both surfaces on one panel for easy comparison
+# (VPD now included)
 coef_immune <- posterior_immune %>%
   filter(parameter != "b_Intercept") %>%
   mutate(
     parameter = case_when(
       parameter == "b_AnnualPrecipitation" ~ "Annual precipitation",
       parameter == "b_meanSoilMoisture"    ~ "Soil moisture",
+      parameter == "b_meanVPD"             ~ "VPD",
       parameter == "b_MajorAxis_Dorsal"    ~ "Body size"
     ),
+    # fix a sensible top-to-bottom order on the y-axis
+    parameter = factor(parameter,
+                       levels = c("VPD", "Soil moisture",
+                                  "Annual precipitation", "Body size")),
     surface = if_else(str_detect(model, "dorsal"), "Dorsal", "Ventral")
   )
 
@@ -258,13 +265,16 @@ p_immune_coef <- ggplot(coef_immune,
   scale_x_continuous(limits = c(-12, 12)) +
   labs(x = "Posterior median (95% CrI)", y = "", color = "Surface") +
   theme_classic() +
-  theme(axis.text  = element_text(size = 12),
-        axis.title = element_text(size = 13),
-        legend.position = c(0.85, 0.15))
+  theme(axis.text  = element_text(size = 15),
+        axis.title = element_text(size = 17),
+        legend.position = c(0.85, 0.80),
+        legend.text  = element_text(size = 13),
+        legend.title = element_text(size = 14))
 
 # Conditional effects: dorsal
 ap_imm_d  <- get_ce(bayes_immune_dorsal, "AnnualPrecipitation")
 msm_imm_d <- get_ce(bayes_immune_dorsal, "meanSoilMoisture")
+vpd_imm_d <- get_ce(bayes_immune_dorsal, "meanVPD")
 bs_imm_d  <- get_ce(bayes_immune_dorsal, "MajorAxis_Dorsal")
 
 p_imm_d_ap <- ggplot(ap_imm_d, aes(x = AnnualPrecipitation, y = estimate__)) +
@@ -274,7 +284,7 @@ p_imm_d_ap <- ggplot(ap_imm_d, aes(x = AnnualPrecipitation, y = estimate__)) +
              alpha = 0.08, position = position_jitter(width = 0.05, seed = 1)) +
   labs(x = "Annual precipitation", y = "Dorsal brightness") +
   theme_classic() +
-  theme(axis.text = element_text(size = 12), axis.title = element_text(size = 13))
+  theme(axis.text = element_text(size = 15), axis.title = element_text(size = 17))
 
 p_imm_d_msm <- ggplot(msm_imm_d, aes(x = meanSoilMoisture, y = estimate__)) +
   geom_ribbon(aes(ymin = lower__, ymax = upper__), fill = "black", alpha = 0.25) +
@@ -283,7 +293,16 @@ p_imm_d_msm <- ggplot(msm_imm_d, aes(x = meanSoilMoisture, y = estimate__)) +
              alpha = 0.08, position = position_jitter(width = 0.05, seed = 1)) +
   labs(x = "Soil moisture", y = "Dorsal brightness") +
   theme_classic() +
-  theme(axis.text = element_text(size = 12), axis.title = element_text(size = 13))
+  theme(axis.text = element_text(size = 15), axis.title = element_text(size = 17))
+
+p_imm_d_vpd <- ggplot(vpd_imm_d, aes(x = meanVPD, y = estimate__)) +
+  geom_ribbon(aes(ymin = lower__, ymax = upper__), fill = "black", alpha = 0.25) +
+  geom_line(color = "black") +
+  geom_point(data = mdf, aes(x = meanVPD, y = HSV_V_dorsal),
+             alpha = 0.08, position = position_jitter(width = 0.05, seed = 1)) +
+  labs(x = "Vapour pressure deficit", y = "Dorsal brightness") +
+  theme_classic() +
+  theme(axis.text = element_text(size = 15), axis.title = element_text(size = 17))
 
 p_imm_d_bs <- ggplot(bs_imm_d, aes(x = MajorAxis_Dorsal, y = estimate__)) +
   geom_ribbon(aes(ymin = lower__, ymax = upper__), fill = "black", alpha = 0.25) +
@@ -292,11 +311,12 @@ p_imm_d_bs <- ggplot(bs_imm_d, aes(x = MajorAxis_Dorsal, y = estimate__)) +
              alpha = 0.08) +
   labs(x = "Body size", y = "Dorsal brightness") +
   theme_classic() +
-  theme(axis.text = element_text(size = 12), axis.title = element_text(size = 13))
+  theme(axis.text = element_text(size = 15), axis.title = element_text(size = 17))
 
 # Conditional effects: ventral
 ap_imm_v  <- get_ce(bayes_immune_ventral, "AnnualPrecipitation")
 msm_imm_v <- get_ce(bayes_immune_ventral, "meanSoilMoisture")
+vpd_imm_v <- get_ce(bayes_immune_ventral, "meanVPD")
 bs_imm_v  <- get_ce(bayes_immune_ventral, "MajorAxis_Dorsal")
 
 p_imm_v_ap <- ggplot(ap_imm_v, aes(x = AnnualPrecipitation, y = estimate__)) +
@@ -306,7 +326,7 @@ p_imm_v_ap <- ggplot(ap_imm_v, aes(x = AnnualPrecipitation, y = estimate__)) +
              alpha = 0.08, position = position_jitter(width = 0.05, seed = 1)) +
   labs(x = "Annual precipitation", y = "Ventral brightness") +
   theme_classic() +
-  theme(axis.text = element_text(size = 12), axis.title = element_text(size = 13))
+  theme(axis.text = element_text(size = 15), axis.title = element_text(size = 17))
 
 p_imm_v_msm <- ggplot(msm_imm_v, aes(x = meanSoilMoisture, y = estimate__)) +
   geom_ribbon(aes(ymin = lower__, ymax = upper__), fill = "black", alpha = 0.25) +
@@ -315,7 +335,16 @@ p_imm_v_msm <- ggplot(msm_imm_v, aes(x = meanSoilMoisture, y = estimate__)) +
              alpha = 0.08, position = position_jitter(width = 0.05, seed = 1)) +
   labs(x = "Soil moisture", y = "Ventral brightness") +
   theme_classic() +
-  theme(axis.text = element_text(size = 12), axis.title = element_text(size = 13))
+  theme(axis.text = element_text(size = 15), axis.title = element_text(size = 17))
+
+p_imm_v_vpd <- ggplot(vpd_imm_v, aes(x = meanVPD, y = estimate__)) +
+  geom_ribbon(aes(ymin = lower__, ymax = upper__), fill = "black", alpha = 0.25) +
+  geom_line(color = "black") +
+  geom_point(data = mdf, aes(x = meanVPD, y = HSV_V_ventral),
+             alpha = 0.08, position = position_jitter(width = 0.05, seed = 1)) +
+  labs(x = "Vapour pressure deficit", y = "Ventral brightness") +
+  theme_classic() +
+  theme(axis.text = element_text(size = 15), axis.title = element_text(size = 17))
 
 p_imm_v_bs <- ggplot(bs_imm_v, aes(x = MajorAxis_Dorsal, y = estimate__)) +
   geom_ribbon(aes(ymin = lower__, ymax = upper__), fill = "black", alpha = 0.25) +
@@ -324,17 +353,18 @@ p_imm_v_bs <- ggplot(bs_imm_v, aes(x = MajorAxis_Dorsal, y = estimate__)) +
              alpha = 0.08) +
   labs(x = "Body size", y = "Ventral brightness") +
   theme_classic() +
-  theme(axis.text = element_text(size = 12), axis.title = element_text(size = 13))
+  theme(axis.text = element_text(size = 15), axis.title = element_text(size = 17))
 
-# Combined immune figure: coefficient plot + dorsal + ventral conditional effects
+# Combined immune figure: coefficient plot (A) + dorsal (B-E) and ventral (F-I)
+# conditional effects, now including VPD (4 predictors per surface -> 2 x 4 grid)
 fig_immune <- plot_grid(
   p_immune_coef,
-  plot_grid(p_imm_d_bs, p_imm_d_ap, p_imm_d_msm,
-            p_imm_v_bs, p_imm_v_ap, p_imm_v_msm,
-            labels = c("B", "C", "D", "E", "F", "G"),
-            nrow = 2, ncol = 3),
+  plot_grid(p_imm_d_bs, p_imm_d_ap, p_imm_d_msm, p_imm_d_vpd,
+            p_imm_v_bs, p_imm_v_ap, p_imm_v_msm, p_imm_v_vpd,
+            labels = c("B", "C", "D", "E", "F", "G", "H", "I"),
+            nrow = 2, ncol = 4),
   labels = c("A", ""),
   ncol = 1, rel_heights = c(1, 2)
 )
 ggsave("figureOutputs/bayes_immune.png",
-       fig_immune, dpi = 450, width = 10, height = 10)
+       fig_immune, dpi = 450, width = 13, height = 10)
